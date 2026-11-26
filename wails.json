@@ -1,0 +1,20 @@
+{
+  "$schema": "https://wails.io/schemas/config-v3.json",
+  "name": "NetPocket",
+  "outputfilename": "NetPocket",
+  "info": {
+    "productName": "NetPocket",
+    "productVersion": "1.0.0",
+    "companyName": "NetPocket",
+    "comments": "绿色免安装桌面端 HTTP/HTTPS 代理与底层网卡抓包分析工作台"
+  },
+  "build": {
+    "frontend": {
+      "dir": "frontend",
+      "install": "npm install",
+      "build": "npm run build",
+      "devcommand": "npm run dev",
+      "devserverurl": "http://localhost:5173"
+    }
+  }
+}

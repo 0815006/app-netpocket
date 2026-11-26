@@ -1,0 +1,24 @@
+# Go
+build/
+*.exe
+*.test
+
+# 前端
+frontend/node_modules/
+frontend/dist/
+
+# 运行时生成的会话数据（绿色目录默认数据根）
+sessions/
+ca/
+
+# 运行时生成的业务配置（默认模板见 build/dist/NetPocket/config.json）
+config.json
+
+# 环境与工具
+.idea/
+.vscode/
+*.log
+
+# 其他临时/意外产物
+$null
+netpocket-网络抓包.zip
