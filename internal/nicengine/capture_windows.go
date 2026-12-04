@@ -1,7 +1,8 @@
-//go:build windows && cgo
+//go:build windows
 
-// capture_windows_cgo.go —— 真实网卡抓包（gopacket/pcap，需 MinGW-w64 + Npcap SDK + CGO_ENABLED=1）。
-// 用户安装 MinGW-w64 与 Npcap SDK 后，以 CGO_ENABLED=1 构建即启用本实现。
+// capture_windows.go —— 真实网卡抓包（gopacket/pcap）。
+// Windows 上 gopacket/pcap 通过 syscall 动态加载 Npcap 提供的 wpcap.dll，
+// 无需 CGO / MinGW / Npcap SDK；运行期只依赖已安装的 Npcap 驱动。
 package nicengine
 
 import (
@@ -52,12 +53,13 @@ func mapPcapError(err error) error {
 		strings.Contains(msg, "拒绝访问"),
 		strings.Contains(msg, "0x5"):
 		return apperr.New(apperr.CodePermissionDenied, "缺少抓包权限，请以管理员身份运行 NetPocket："+err.Error())
-	case strings.Contains(msg, "no suitable device"),
+	case strings.Contains(msg, "wpcap"),
+		strings.Contains(msg, "no suitable device"),
 		strings.Contains(msg, "driver"),
 		strings.Contains(msg, "npcap"),
 		strings.Contains(msg, "找不到"),
 		strings.Contains(msg, "未安装"):
-		return apperr.New(apperr.CodeDriverMissing, "未检测到 Npcap 抓包驱动，请安装 Npcap 并勾选 WinPcap 兼容模式："+err.Error())
+		return apperr.New(apperr.CodeDriverMissing, "未检测到 Npcap 抓包驱动，请在环境检测页一键安装 Npcap："+err.Error())
 	default:
 		return apperr.New(apperr.CodeInternal, "打开网卡失败："+err.Error())
 	}

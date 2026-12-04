@@ -4,7 +4,7 @@
  */
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import type { EngineStateEvent, HttpRecord, NicPacket, ProxyConfig, NicConfig } from '../types/capture';
+import type { ActiveSessionEvent, EngineStateEvent, HttpRecord, NicPacket, ProxyConfig, NicConfig } from '../types/capture';
 import * as captureService from '../services/captureService';
 import * as sessionService from '../services/sessionService';
 import { isBindError } from '../services/bridge';
@@ -186,24 +186,29 @@ export const useCaptureStore = defineStore('capture', () => {
     if (ev.engine === 'http') httpRunning.value = ev.running;
     if (ev.engine === 'nic') nicRunning.value = ev.running;
     if (ev.error) useToastStore().show('error', ev.error);
+    if (ev.info) useToastStore().show('info', ev.info);
+  }
+
+  /**
+   * Go 侧引擎启动时惰性建会话后推送的活跃会话。
+   * 不同步则 fetchHttpDetail / onExport 会带空会话 ID，详情与导出必然失败。
+   */
+  function onActiveSession(ev: ActiveSessionEvent) {
+    if (!ev.sessionId || ev.sessionId === activeSessionId.value) return;
+    activeSessionId.value = ev.sessionId;
+    // 新会话目录为空：清掉上一会话残留列表，避免记录混入。
+    httpRecords.value = [];
+    nicPackets.value = [];
+    droppedCount.value = 0;
   }
 
   function onHttpRecord(rec: HttpRecord) {
-    if (paused.value) {
-      droppedCount.value += 1;
-      return;
-    }
+    // 暂停期间 Go 侧已丢弃且不推送（finalize 提前 return），此处只负责入列。
+    // 自动跟随由 VirtualRecordList 监听 count 变化滚动到底部。
     httpRecords.value.push(rec);
-    if (autoFollow.value && httpRecords.value.length > 0) {
-      // 自动跟随最新记录：由视图滚动容器消费该标记
-    }
   }
 
   function onNicPacket(pkt: NicPacket) {
-    if (paused.value) {
-      droppedCount.value += 1;
-      return;
-    }
     nicPackets.value.push(pkt);
   }
 
@@ -236,5 +241,6 @@ export const useCaptureStore = defineStore('capture', () => {
     onEngineState,
     onHttpRecord,
     onNicPacket,
+    onActiveSession,
   };
 });

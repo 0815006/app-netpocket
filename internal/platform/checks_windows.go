@@ -157,7 +157,7 @@ func npcapCheck() capturetypes.EnvCheckItem {
 		Status:          status,
 		VersionOrDetail: detail,
 		Description:     "支持以太网帧、Loopback 回环流量与 BPF 内核级过滤。",
-		Guidance:        "若缺失，请安装 Npcap 并勾选「WinPcap 兼容模式」；缺失不影响 HTTP 代理抓包。",
+		Guidance:        "若缺失，可点击「一键安装 Npcap」使用程序内置安装包（需管理员授权）；缺失不影响 HTTP 代理抓包。",
 		ActionLabel:     "校验驱动",
 	}
 }

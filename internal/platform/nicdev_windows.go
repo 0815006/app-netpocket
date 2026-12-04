@@ -1,7 +1,7 @@
-//go:build windows && cgo
+//go:build windows
 
-// nicdev_windows_cgo.go —— 真实网卡枚举（gopacket/pcap，需 MinGW-w64 + Npcap SDK + CGO_ENABLED=1）。
-// 用户安装 MinGW-w64 与 Npcap SDK 后，以 CGO_ENABLED=1 构建即启用本实现。
+// nicdev_windows.go —— 真实网卡枚举（gopacket/pcap）。
+// Windows 上 gopacket/pcap 通过 syscall 动态加载 Npcap 的 wpcap.dll，无需 CGO。
 package platform
 
 import (

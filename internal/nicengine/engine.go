@@ -28,8 +28,8 @@ type Config struct {
 	Promiscuous  bool
 }
 
-// captureHandle 抽象 pcap 实时捕获句柄（cgo/no-cgo 分文件各自提供 openCapture 返回）。
-// 定义在共享文件，使无 CGO 构建也能编译通过。
+// captureHandle 抽象 pcap 实时捕获句柄（按平台分文件各自提供 openCapture 返回）。
+// 定义在共享文件，避免共享层直接依赖 pcap 子包。
 type captureHandle interface {
 	ReadPacketData() (data []byte, ci gopacket.CaptureInfo, err error)
 	SetBPFFilter(expr string) error
@@ -37,7 +37,7 @@ type captureHandle interface {
 }
 
 // errCaptureTimeout 表示一次读包超时（无包到达），捕获循环据此继续等待而非终止。
-// 由 cgo 实现把 pcap.NextErrorTimeoutExpired 归一化为本哨兵错误，避免共享层依赖 pcap 子包。
+// 由平台实现把 pcap.NextErrorTimeoutExpired 归一化为本哨兵错误，避免共享层依赖 pcap 子包。
 var errCaptureTimeout = errors.New("capture timeout")
 
 // Engine 网卡抓包引擎（与代理引擎互不阻塞、独立启停）。
@@ -90,7 +90,7 @@ func (e *Engine) emit(event string, payload any) {
 	}
 }
 
-// ListInterfaces 枚举本机网络接口（经 platform 层；缺 Npcap/CGO 时返回结构化错误码）。
+// ListInterfaces 枚举本机网络接口（经 platform 层；缺 Npcap 时返回结构化错误码）。
 func ListInterfaces() ([]capturetypes.NetworkInterface, error) {
 	return platform.Nic().ListInterfaces()
 }

@@ -47,7 +47,7 @@ type CaInfo struct {
 	CertFilePath string `json:"certFilePath"` // 绿色目录 ca/ca.crt
 }
 
-// CollectEnvChecks 聚合环境自检项（对应 PRD §4.9 五项自检）。
+// CollectEnvChecks 聚合环境自检项（对应 PRD §4.9 自检）。
 // 由各 OS 实现文件提供具体探测，此处只做组装。
 func CollectEnvChecks(rootDir string) ([]capturetypes.EnvCheckItem, error) {
 	items := make([]capturetypes.EnvCheckItem, 0, 5)

@@ -1,6 +1,6 @@
 //go:build windows
 
-// Windows 平台：UAC 提权检测与网卡枚举（枚举经 gopacket/pcap，按 cgo 构建标签隔离到 nicdev_*）。
+// Windows 平台：UAC 提权检测与网卡枚举（枚举经 gopacket/pcap，动态加载 Npcap 的 wpcap.dll）。
 package platform
 
 import (

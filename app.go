@@ -99,6 +99,15 @@ func (a *App) GetEnvChecks() Result[[]capturetypes.EnvCheckItem] {
 	return okResult(items)
 }
 
+// InstallNpcap 使用内嵌安装包一键安装 Npcap（需要管理员授权，安装程序异步执行）。
+func (a *App) InstallNpcap() Result[capturetypes.NpcapInstallResult] {
+	res, err := platform.InstallNpcap()
+	if err != nil {
+		return errResult[capturetypes.NpcapInstallResult](err)
+	}
+	return okResult(res)
+}
+
 // ---- 业务配置 ----
 
 // GetProxyConfig 读取代理监听 / CA / Bypass 白名单配置。
@@ -387,6 +396,9 @@ func (a *App) ensureActiveSession() (*storage.SessionWriter, error) {
 	a.activeSessionID = sess.ID
 	a.httpEngine.SetWriter(w)
 	a.nicEngine.SetWriter(w)
+	// 引擎启动会惰性建会话：必须把目录名推给前端，
+	// 否则前端 activeSessionId 仍为空，详情/导出都会带空会话 ID 而失败。
+	a.emit("session:active", map[string]any{"sessionId": sess.ID, "session": *sess})
 	return w, nil
 }
 

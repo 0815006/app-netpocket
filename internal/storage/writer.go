@@ -47,6 +47,11 @@ type SessionWriter struct {
 	nicCount  atomic.Int64
 	sizeBytes atomic.Int64
 	baseTime  time.Time
+
+	// 上次写入 meta.json 的计数快照（避免无变化时每秒重写）
+	metaHTTP int
+	metaNic  int
+	metaSize int64
 }
 
 // NewSessionWriter 打开（或创建）会话目录的追加写入器。
@@ -232,6 +237,8 @@ func (w *SessionWriter) EnablePcapng() error {
 }
 
 // FlushTouched 周期性把缓冲刷到磁盘（引擎节流协程调用）。
+// 同时把计数写回 meta.json，使会话列表在录制过程中即可见实时条数与占用
+// （否则 meta 只在归档时更新，录制期间列表恒显示 0）。
 func (w *SessionWriter) FlushTouched() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -246,25 +253,41 @@ func (w *SessionWriter) FlushTouched() error {
 			return err
 		}
 	}
-	return nil
+	return w.syncMetaLocked("")
 }
 
 // SyncMeta 把计数与状态写回 meta.json。
 func (w *SessionWriter) SyncMeta(status string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	return w.syncMetaLocked(status)
+}
+
+// syncMetaLocked 调用方须已持有 w.mu。
+// 计数无变化时跳过写盘，避免每秒重写 meta.json（录制期高频 flush）。
+func (w *SessionWriter) syncMetaLocked(status string) error {
+	httpCount := int(w.httpCount.Load())
+	nicCount := int(w.nicCount.Load())
+	size := w.sizeBytes.Load()
+	if status == "" && httpCount == w.metaHTTP && nicCount == w.metaNic && size == w.metaSize {
+		return nil
+	}
 	sess, err := readMeta(w.dir)
 	if err != nil {
 		return err
 	}
-	sess.HTTPCount = int(w.httpCount.Load())
-	sess.NicCount = int(w.nicCount.Load())
-	sess.SizeBytes = w.sizeBytes.Load()
+	sess.HTTPCount = httpCount
+	sess.NicCount = nicCount
+	sess.SizeBytes = size
 	sess.UpdatedAt = nowStamp()
 	if status != "" {
 		sess.Status = status
 	}
-	return writeMeta(w.dir, sess)
+	if err := writeMeta(w.dir, sess); err != nil {
+		return err
+	}
+	w.metaHTTP, w.metaNic, w.metaSize = httpCount, nicCount, size
+	return nil
 }
 
 // Counts 返回当前写入计数（http, nic）。

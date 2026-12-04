@@ -2,7 +2,8 @@
 // NicConfigCard.vue —— 网卡抓包引擎配置（FR-7-12~7-14）。
 import { computed, onMounted, reactive, ref } from 'vue';
 import type { NetworkInterface, NicConfig } from '../../types/capture';
-import { listNicInterfaces } from '../../services/envService';
+import { getEnvChecks, installNpcap, listNicInterfaces } from '../../services/envService';
+import { isBindError } from '../../services/bridge';
 import { useCaptureStore } from '../../stores/capture';
 import { useToastStore } from '../../stores/toast';
 
@@ -19,25 +20,65 @@ const form = reactive<NicConfig>({
 
 const interfaces = ref<NetworkInterface[]>([]);
 const loading = ref(false);
+const installing = ref(false);
+const npcapMissing = ref(false);
+const loadError = ref('');
 const nicRunning = computed(() => capture.nicRunning);
 const engineBusy = computed(() => capture.engineBusy);
 
 onMounted(async () => {
   if (capture.nicConfig) Object.assign(form, capture.nicConfig);
+  await loadCapability();
   await refresh();
 });
 
+/** 读取环境自检结果，判断是否需要引导安装 Npcap。 */
+async function loadCapability(): Promise<void> {
+  try {
+    const items = await getEnvChecks();
+    npcapMissing.value = items.find((i) => i.id === 'env-npcap')?.status !== 'ok';
+  } catch {
+    // 环境自检失败不阻塞网卡列表
+  }
+}
+
 async function refresh(): Promise<void> {
   loading.value = true;
+  loadError.value = '';
   try {
     interfaces.value = await listNicInterfaces();
     if (!form.selectedInterfaceId && interfaces.value.length) {
       form.selectedInterfaceId = interfaces.value[0]!.id;
     }
   } catch (err) {
-    toast.show('error', err instanceof Error ? err.message : '枚举网卡失败（缺 Npcap？）');
+    loadError.value = isBindError(err) ? err.message : '枚举网卡失败（缺 Npcap？）';
+    toast.show('error', loadError.value);
   } finally {
     loading.value = false;
+  }
+}
+
+/** 一键安装 Npcap（内嵌安装包），安装器异步执行后轮询驱动状态。 */
+async function installNpcapAndRefresh(): Promise<void> {
+  if (installing.value) return;
+  installing.value = true;
+  try {
+    const res = await installNpcap();
+    toast.show('info', res.message);
+    if (res.status === 'launched') {
+      for (let i = 0; i < 60; i++) {
+        await new Promise((r) => window.setTimeout(r, 2000));
+        await loadCapability();
+        if (!npcapMissing.value) break;
+      }
+    }
+    await loadCapability();
+    await refresh();
+    if (!npcapMissing.value) toast.show('success', 'Npcap 驱动已就绪');
+  } catch (err) {
+    toast.show('error', isBindError(err) ? err.message : '启动 Npcap 安装失败');
+  } finally {
+    installing.value = false;
   }
 }
 
@@ -103,7 +144,9 @@ const inputCls = 'w-full rounded-md border border-slate-200 px-2 py-2 text-xs da
             <td class="px-3 py-2 font-mono text-slate-500">{{ iface.rxPackets }} / {{ iface.txPackets }}</td>
           </tr>
           <tr v-if="!loading && interfaces.length === 0">
-            <td colspan="6" class="px-3 py-4 text-center text-slate-400">未发现网卡（请安装 Npcap）</td>
+            <td colspan="6" class="px-3 py-4 text-center text-slate-400">
+              {{ loadError || '未发现网卡（请安装 Npcap）' }}
+            </td>
           </tr>
         </tbody>
       </table>
@@ -140,6 +183,14 @@ const inputCls = 'w-full rounded-md border border-slate-200 px-2 py-2 text-xs da
     </div>
 
     <div class="mt-4 flex justify-end gap-2">
+      <button
+        v-if="npcapMissing"
+        class="rounded-md bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500 disabled:opacity-40"
+        :disabled="installing"
+        @click="installNpcapAndRefresh"
+      >
+        {{ installing ? '安装中…' : '安装 Npcap（内置安装包）' }}
+      </button>
       <button class="rounded-md border border-slate-200 px-3 py-2 text-xs hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800" @click="refresh">
         刷新网卡
       </button>

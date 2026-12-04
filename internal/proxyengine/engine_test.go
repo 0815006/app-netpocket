@@ -4,6 +4,7 @@ package proxyengine
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -128,4 +129,54 @@ func TestProxySmoke(t *testing.T) {
 func proxyAddr(t *testing.T, addr string) func(*http.Request) (*url.URL, error) {
 	t.Helper()
 	return func(*http.Request) (*url.URL, error) { return url.Parse("http://" + addr) }
+}
+
+// TestHTTPIndexFlushedWhileRunning 回归：仅 HTTP 抓包（网卡引擎未启动）时，
+// 索引 bufio 缓冲必须由引擎自身的周期 flush 落盘，
+// 否则会话页/详情读盘在引擎停止前看不到任何记录。
+func TestHTTPIndexFlushedWhileRunning(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"ok":1}`))
+	}))
+	defer upstream.Close()
+
+	root := t.TempDir()
+	sess, err := storage.CreateSession(root, "flush")
+	if err != nil {
+		t.Fatalf("创建会话失败: %v", err)
+	}
+	writer, err := storage.NewSessionWriter(root, sess.ID, time.Now())
+	if err != nil {
+		t.Fatalf("打开写入器失败: %v", err)
+	}
+	defer func() { _ = writer.Close() }()
+
+	eng := NewEngine()
+	eng.SetWriter(writer)
+	eng.SetRootDir(root)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := eng.Start(ctx, Config{ListenHost: "127.0.0.1", ListenPort: 18097}); err != nil {
+		t.Fatalf("引擎启动失败: %v", err)
+	}
+	defer func() { _ = eng.Stop() }()
+
+	client := &http.Client{Transport: &http.Transport{Proxy: proxyAddr(t, "127.0.0.1:18097")}, Timeout: 5 * time.Second}
+	resp, err := client.Get(upstream.URL + "/x")
+	if err != nil {
+		t.Fatalf("经代理请求失败: %v", err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+
+	// 引擎仍在运行：等待周期 flush（1s ticker）把索引刷到磁盘。
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		recs, err := storage.LoadHttpIndex(root, sess.ID)
+		if err == nil && len(recs) == 1 {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("引擎运行期间索引未落盘（周期 flush 缺失）")
 }

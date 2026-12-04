@@ -199,3 +199,23 @@ func indexOfString(s, sub string) int {
 	}
 	return -1
 }
+
+// TestDecodeTruncatedTCPNoPanic 回归：TCP dataOffset 由报文自身声明（0 或最大 60），
+// Snaplen 截断时可能远超实际捕获长度。未夹取区间时 raw[appStart:] 会越界 panic，
+// 导致抓包 goroutine 崩溃（NFR-7 禁止 panic）。
+func TestDecodeTruncatedTCPNoPanic(t *testing.T) {
+	for _, doff := range []byte{0x00, 0x50, 0xF0} {
+		for _, n := range []int{54, 60, 74, 100} {
+			raw := make([]byte, n)
+			raw[12], raw[13] = 0x08, 0x00 // EtherType IPv4
+			raw[14] = 0x45                // IHL = 20
+			raw[23] = 0x06                // protocol TCP
+			raw[34+12] = doff             // TCP data offset 字段
+			ci := gopacket.CaptureInfo{Timestamp: time.Now(), Length: 200, CaptureLength: n}
+			pkt := decodePacket(raw, ci, map[string]bool{}, time.Now(), 1)
+			if pkt == nil {
+				t.Fatalf("decodePacket 返回 nil (doff=%#x len=%d)", doff, n)
+			}
+		}
+	}
+}

@@ -1,6 +1,11 @@
 # Go
-build/
+# build/ 下只忽略构建产物，保留 go:embed 引用的图标资产
+build/*
+!build/appicon.png
+!build/appicon.ico
 *.exe
+# 例外：go:embed 内嵌的 Npcap 安装包必须随源码保存
+!internal/platform/assets/*.exe
 *.test
 
 # 前端

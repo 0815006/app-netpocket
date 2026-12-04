@@ -2,6 +2,12 @@
 // 任何一侧字段变更必须同步另一侧（见 .roo/rules/rules.md 第 7 节）。
 package capturetypes
 
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+)
+
 // CaptureViewMode 工作区视图维度（对应前端 CaptureViewMode）。
 type CaptureViewMode = string // "http" | "nic"
 
@@ -78,8 +84,79 @@ type NicPacket struct {
 	CapturedLength  int            `json:"capturedLength"`
 	Truncated       bool           `json:"truncated"`
 	Info            string         `json:"info"`
-	RawBytes        []byte         `json:"rawBytes"`
+	RawBytes        RawBytes       `json:"rawBytes"`
 	ProtocolTree    []ProtocolNode `json:"protocolTree"`
+}
+
+// RawBytes 原始字节切片：JSON 序列化为 number[]（而非 Go []byte 默认的 base64 字符串），
+// 与前端 types/capture.ts 的 `rawBytes?: number[]` 契约一致（Hex 视图直接消费数字数组）。
+// 反序列化同时接受 number[] 与 base64 字符串，保证旧会话 jsonl 向前兼容。
+type RawBytes []byte
+
+// MarshalJSON 输出数字数组；nil/空切片输出 null（前端按 `?? []` 兜底）。
+func (b RawBytes) MarshalJSON() ([]byte, error) {
+	if len(b) == 0 {
+		return []byte("null"), nil
+	}
+	out := make([]byte, 0, len(b)*4+2)
+	out = append(out, '[')
+	for i, v := range b {
+		if i > 0 {
+			out = append(out, ',')
+		}
+		out = appendUint(out, uint(v))
+	}
+	return append(out, ']'), nil
+}
+
+// UnmarshalJSON 接受 number[]（新格式）或 base64 字符串（历史 []byte 落盘格式）。
+func (b *RawBytes) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		*b = nil
+		return nil
+	}
+	if trimmed[0] == '"' {
+		var s string
+		if err := json.Unmarshal(trimmed, &s); err != nil {
+			return err
+		}
+		if s == "" {
+			*b = nil
+			return nil
+		}
+		raw, err := base64.StdEncoding.DecodeString(s)
+		if err != nil {
+			return err
+		}
+		*b = raw
+		return nil
+	}
+	var nums []uint16
+	if err := json.Unmarshal(trimmed, &nums); err != nil {
+		return err
+	}
+	raw := make([]byte, len(nums))
+	for i, n := range nums {
+		raw[i] = byte(n)
+	}
+	*b = raw
+	return nil
+}
+
+// appendUint 追加十进制无符号整数（避免引入 strconv 到热路径）。
+func appendUint(dst []byte, v uint) []byte {
+	if v == 0 {
+		return append(dst, '0')
+	}
+	var buf [3]byte
+	i := len(buf)
+	for v > 0 {
+		i--
+		buf[i] = byte('0' + v%10)
+		v /= 10
+	}
+	return append(dst, buf[i:]...)
 }
 
 // NetworkInterface 本机网络接口。
@@ -151,6 +228,14 @@ type EnvCheckItem struct {
 	Description     string `json:"description"`
 	Guidance        string `json:"guidance"`
 	ActionLabel     string `json:"actionLabel"`
+}
+
+// NpcapInstallResult Npcap 一键安装结果。
+// Status: already（已安装）| launched（安装程序已启动，异步执行）。
+type NpcapInstallResult struct {
+	Status  string `json:"status"`
+	Version string `json:"version,omitempty"`
+	Message string `json:"message"`
 }
 
 // AppToast 全局通知。

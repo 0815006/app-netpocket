@@ -168,7 +168,26 @@ func (e *Engine) Start(ctx context.Context, cfg Config) error {
 			e.emit("engine:state", map[string]any{"engine": "http", "running": false, "error": "代理服务异常退出：" + err.Error()})
 		}
 	}()
+	go e.flushLoop(engineCtx)
 	return nil
+}
+
+// flushLoop 周期性把会话写缓冲刷到磁盘。
+// 索引经 bufio 缓冲（64KB），仅 HTTP 抓包时若无人周期 Flush，
+// 记录会一直滞留内存直到缓冲写满或引擎停止 —— 会话页/详情读盘将看不到数据。
+func (e *Engine) flushLoop(ctx context.Context) {
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if w := e.getWriter(); w != nil {
+				_ = w.FlushTouched()
+			}
+		}
+	}
 }
 
 // Stop 停止引擎并回收 goroutine（ctx 取消 + listener 关闭）。
@@ -188,6 +207,10 @@ func (e *Engine) Stop() error {
 	}
 	if ln != nil {
 		_ = ln.Close()
+	}
+	// 停止时把索引缓冲落盘，避免最后不足 64KB 的记录滞留内存。
+	if w := e.getWriter(); w != nil {
+		_ = w.FlushTouched()
 	}
 	e.flushPush()
 	return nil

@@ -52,5 +52,10 @@ func saveConfig(root string, cfg fileConfig) error {
 	if err != nil {
 		return err
 	}
+	// 首次启动时会话根目录尚未创建（CreateSession 才建目录），
+	// 直接写 config.json 会因父目录不存在而失败，故先确保根目录存在。
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return err
+	}
 	return os.WriteFile(configPath(root), data, 0o644)
 }

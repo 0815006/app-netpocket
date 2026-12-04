@@ -32,8 +32,13 @@ function toggleTheme() {
   >
     <div>
       <div class="border-b border-slate-200 px-4 py-3.5 dark:border-slate-800">
-        <div class="text-sm font-bold tracking-wide">NetPocket</div>
-        <div class="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">绿色版网络抓包工具</div>
+        <div class="flex items-center gap-2.5">
+          <img src="/logo.png" alt="NetPocket" class="h-8 w-8 shrink-0 rounded-lg" width="32" height="32" />
+          <div class="min-w-0">
+            <div class="text-sm font-bold tracking-wide">NetPocket</div>
+            <div class="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">绿色版网络抓包工具</div>
+          </div>
+        </div>
       </div>
       <nav aria-label="主导航" class="space-y-1 p-2.5">
         <button

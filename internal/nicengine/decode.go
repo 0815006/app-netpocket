@@ -248,7 +248,15 @@ func decodeTCP(pkt *capturetypes.NicPacket, raw []byte, ts int) {
 	ack := binary.BigEndian.Uint32(raw[ts+8 : ts+12])
 	dataOffset := int(raw[ts+12]>>4) * 4
 	flags := tcpFlags(raw[ts+13])
+	// dataOffset 来自报文自身（可为 0 或 60），Snaplen 截断时可能远超实际捕获长度：
+	// 必须夹到 [20, 捕获长度] 区间，否则 raw[appStart:] 会越界 panic。
+	if dataOffset < 20 {
+		dataOffset = 20
+	}
 	appStart := ts + dataOffset
+	if appStart > len(raw) {
+		appStart = len(raw)
+	}
 
 	pkt.SrcPort = intPtr(srcPort)
 	pkt.DstPort = intPtr(dstPort)

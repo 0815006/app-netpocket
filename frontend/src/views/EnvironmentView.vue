@@ -5,7 +5,7 @@
  */
 import { onMounted, ref } from 'vue';
 import type { EnvCheckItem } from '../types/capture';
-import { getEnvChecks, runEnvCheck } from '../services/envService';
+import { getEnvChecks, runEnvCheck, installNpcap } from '../services/envService';
 import { isBindError } from '../services/bridge';
 import { useToastStore } from '../stores/toast';
 
@@ -14,6 +14,7 @@ const checks = ref<EnvCheckItem[]>([]);
 const loading = ref(true);
 const runningId = ref('');
 const runningAll = ref(false);
+const installing = ref(false);
 
 const statusStyle: Record<string, string> = {
   ok: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
@@ -62,6 +63,44 @@ async function runOne(id: string) {
     toast.show('error', isBindError(err) ? `重新检测失败：${err.message}` : '重新检测失败');
   } finally {
     runningId.value = '';
+  }
+}
+
+/** 轮询单项自检直到通过（安装器异步执行），超时返回 false。 */
+async function pollUntilOk(id: string, attempts = 60, intervalMs = 2000): Promise<boolean> {
+  for (let i = 0; i < attempts; i++) {
+    await new Promise((r) => window.setTimeout(r, intervalMs));
+    try {
+      const item = await runEnvCheck(id);
+      const idx = checks.value.findIndex((c) => c.id === id);
+      if (idx >= 0) checks.value[idx] = item;
+      if (item.status === 'ok') return true;
+    } catch {
+      // 安装期间绑定偶发失败，继续轮询
+    }
+  }
+  return false;
+}
+
+/** 一键安装 Npcap（使用程序内嵌安装包，安装器异步执行）。 */
+async function installNpcapFor(id: string) {
+  if (installing.value) return;
+  installing.value = true;
+  try {
+    const res = await installNpcap();
+    if (res.status === 'already') {
+      toast.show('success', res.message);
+      await runOne(id);
+      return;
+    }
+    toast.show('info', res.message);
+    const ok = await pollUntilOk(id);
+    if (ok) toast.show('success', 'Npcap 安装完成，驱动已就绪');
+    else toast.show('warning', '尚未检测到 Npcap，请完成安装后点击「校验驱动」重新检测');
+  } catch (err) {
+    toast.show('error', isBindError(err) ? err.message : '启动 Npcap 安装失败');
+  } finally {
+    installing.value = false;
   }
 }
 
@@ -124,13 +163,23 @@ onMounted(() => {
               💡 {{ item.guidance }}
             </div>
           </div>
-          <button
-            class="shrink-0 rounded-md border border-slate-200 px-2.5 py-1 text-[11px] text-slate-600 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-            :disabled="runningId !== ''"
-            @click="runOne(item.id)"
-          >
-            {{ runningId === item.id ? '检测中…' : (item.actionLabel || '重新检测') }}
-          </button>
+          <div class="flex shrink-0 flex-col items-stretch gap-1.5">
+            <button
+              v-if="item.id === 'env-npcap' && item.status !== 'ok'"
+              class="rounded-md bg-sky-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-500 disabled:opacity-40"
+              :disabled="installing || runningId !== ''"
+              @click="installNpcapFor(item.id)"
+            >
+              {{ installing ? '安装中…' : '一键安装 Npcap' }}
+            </button>
+            <button
+              class="rounded-md border border-slate-200 px-2.5 py-1 text-[11px] text-slate-600 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              :disabled="runningId !== '' || installing"
+              @click="runOne(item.id)"
+            >
+              {{ runningId === item.id ? '检测中…' : (item.actionLabel || '重新检测') }}
+            </button>
+          </div>
         </li>
       </ul>
 

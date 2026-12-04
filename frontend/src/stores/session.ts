@@ -3,7 +3,7 @@
  */
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import type { SessionFolder, StorageInfo } from '../types/capture';
+import type { ActiveSessionEvent, SessionFolder, StorageInfo } from '../types/capture';
 import * as sessionService from '../services/sessionService';
 import { isBindError } from '../services/bridge';
 import { useToastStore } from './toast';
@@ -72,6 +72,23 @@ export const useSessionStore = defineStore('session', () => {
     activeSession.value = sess;
   }
 
+  /**
+   * 引擎启动时 Go 侧惰性创建了录制会话（ensureActiveSession），
+   * 经 session:active 事件同步目录名，否则详情/导出会带空会话 ID 而失败。
+   */
+  function onActiveSession(ev: ActiveSessionEvent) {
+    if (!ev.sessionId) return;
+    const known = sessions.value.find((s) => s.id === ev.sessionId);
+    const sess = ev.session ?? known;
+    if (sess) {
+      if (!known) sessions.value.unshift(sess);
+      activeSession.value = sess;
+    } else {
+      // 只拿到目录名（无 meta）时刷新列表补全元信息。
+      void refresh();
+    }
+  }
+
   return {
     sessions,
     loading,
@@ -83,5 +100,6 @@ export const useSessionStore = defineStore('session', () => {
     createSession,
     deleteSessions,
     openSession,
+    onActiveSession,
   };
 });

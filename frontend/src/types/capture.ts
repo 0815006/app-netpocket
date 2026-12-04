@@ -44,6 +44,16 @@ export interface EngineStateEvent {
   running: boolean;
   /** 出现结构化错误时的提示信息（可选） */
   error?: string;
+  /** 暂停状态变更（可选） */
+  paused?: boolean;
+  /** 非错误提示，如达到 maxPackets 上限自动停止（可选） */
+  info?: string;
+}
+
+/** 活跃录制会话变更事件（Go ensureActiveSession 惰性建会话后推送）。 */
+export interface ActiveSessionEvent {
+  sessionId: string;
+  session?: SessionFolder;
 }
 
 export interface WsFrame {
@@ -180,6 +190,13 @@ export interface EnvCheckItem {
   description: string;
   guidance: string;
   actionLabel: string;
+}
+
+/** Npcap 一键安装结果（对应 capturetypes.NpcapInstallResult）。 */
+export interface NpcapInstallResult {
+  status: 'already' | 'launched' | string;
+  version?: string;
+  message: string;
 }
 
 export interface AppToast {
